@@ -6,10 +6,18 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+
 def run_command(cmd, capture_output=False):
     """Run a shell command and stream or return its output."""
     if capture_output:
-        result = subprocess.run(cmd, shell=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        result = subprocess.run(
+            cmd,
+            shell=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+        )
         return result.returncode, result.stdout
     else:
         process = subprocess.Popen(
@@ -19,6 +27,7 @@ def run_command(cmd, capture_output=False):
             print(line, end="")
         process.wait()
         return process.returncode
+
 
 def get_outdated_packages():
     """Retrieve list of outdated packages before running brew upgrade."""
@@ -33,28 +42,33 @@ def get_outdated_packages():
                 installed = f.get("installed_versions", [])
                 current = f.get("current_version")
                 old_ver = installed[0] if installed else "unknown"
-                outdated.append({
-                    "name": name,
-                    "type": "formula",
-                    "old_version": old_ver,
-                    "new_version": current
-                })
-            
+                outdated.append(
+                    {
+                        "name": name,
+                        "type": "formula",
+                        "old_version": old_ver,
+                        "new_version": current,
+                    }
+                )
+
             casks = data.get("casks", [])
             for c in casks:
                 name = c.get("name")
                 installed = c.get("installed_versions", [])
                 current = c.get("current_version")
                 old_ver = installed[0] if installed else "unknown"
-                outdated.append({
-                    "name": name,
-                    "type": "cask",
-                    "old_version": old_ver,
-                    "new_version": current
-                })
+                outdated.append(
+                    {
+                        "name": name,
+                        "type": "cask",
+                        "old_version": old_ver,
+                        "new_version": current,
+                    }
+                )
         except (ValueError, KeyError, TypeError) as exc:
             print(f"Warning: could not parse 'brew outdated' output: {exc}")
     return outdated
+
 
 # Homebrew formula names do not match any OSV ecosystem directly: OSV has no
 # populated "Homebrew" ecosystem, and a name-only query fuzzy-matches across
@@ -84,9 +98,20 @@ FORMULA_ECOSYSTEM_MAP = {
 # name those distro entries pollute the result with duplicate, distro-scoped
 # IDs, so we drop any vuln whose affected ecosystem is one of these feeds.
 _DISTRO_ECOSYSTEM_PREFIXES = (
-    "Alpine", "Alpaquita", "Chainguard", "Debian", "Ubuntu", "Red Hat",
-    "Rocky Linux", "AlmaLinux", "SUSE", "openSUSE", "Wolfi", "Mageia",
-    "Photon OS", "GHC",
+    "Alpine",
+    "Alpaquita",
+    "Chainguard",
+    "Debian",
+    "Ubuntu",
+    "Red Hat",
+    "Rocky Linux",
+    "AlmaLinux",
+    "SUSE",
+    "openSUSE",
+    "Wolfi",
+    "Mageia",
+    "Photon OS",
+    "GHC",
 )
 
 
@@ -96,7 +121,7 @@ def resolve_ecosystem(pkg_name):
     Returns None when we have no reliable mapping, so the caller can report
     "not covered" rather than a misleading "no CVEs".
     """
-    base = pkg_name.split('@')[0].lower()
+    base = pkg_name.split("@")[0].lower()
 
     if base in FORMULA_ECOSYSTEM_MAP:
         return FORMULA_ECOSYSTEM_MAP[base]
@@ -114,11 +139,11 @@ def resolve_ecosystem(pkg_name):
 
 def _is_distro_vuln(vuln):
     """True if every affected package for this vuln is a distro-specific feed."""
-    affected = vuln.get('affected', [])
+    affected = vuln.get("affected", [])
     if not affected:
         return False
     for aff in affected:
-        eco = aff.get('package', {}).get('ecosystem', '')
+        eco = aff.get("package", {}).get("ecosystem", "")
         if not any(eco.startswith(p) for p in _DISTRO_ECOSYSTEM_PREFIXES):
             return False  # at least one upstream/non-distro entry -> keep it
     return True
@@ -138,22 +163,22 @@ def _query_osv_vulns(ecosystem, osv_name, version):
     }
     req = urllib.request.Request(
         url,
-        data=json.dumps(payload).encode('utf-8'),
-        headers={'Content-Type': 'application/json', 'User-Agent': 'hb-updater/1.0'}
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json", "User-Agent": "hb-updater/1.0"},
     )
     ids = set()
     with urllib.request.urlopen(req, timeout=10) as response:
-        res = json.loads(response.read().decode('utf-8'))
-    for v in res.get('vulns', []):
+        res = json.loads(response.read().decode("utf-8"))
+    for v in res.get("vulns", []):
         if _is_distro_vuln(v):
             continue
         # Prefer a real CVE alias; fall back to the advisory ID only when no
         # CVE is associated (e.g. GHSA-/GO-only entries).
-        cve_aliases = [a for a in v.get('aliases', []) if a.startswith('CVE-')]
+        cve_aliases = [a for a in v.get("aliases", []) if a.startswith("CVE-")]
         if cve_aliases:
             ids.update(cve_aliases)
-        elif v.get('id'):
-            ids.add(v['id'])
+        elif v.get("id"):
+            ids.add(v["id"])
     return ids
 
 
@@ -188,28 +213,29 @@ def fetch_cves_for_package(pkg_name, old_ver, new_ver):
     fixed = old_vulns - new_vulns
     return ("ok", sorted(fixed))
 
+
 def display_summary(updated_packages):
     """Display a clean summary of updated packages and fixed CVEs."""
     print("\n" + "=" * 60)
     print("                HOMEBREW UPDATE SUMMARY")
     print("=" * 60)
-    
+
     if not updated_packages:
         print("No packages were updated.")
         print("=" * 60 + "\n")
         return
 
     print(f"Total Packages Updated: {len(updated_packages)}\n")
-    
+
     for pkg in updated_packages:
         name = pkg["name"]
         old_v = pkg["old_version"]
         new_v = pkg["new_version"]
         pkg_type = pkg["type"]
-        
+
         print(f"• [{pkg_type.upper()}] {name}")
         print(f"  Version: {old_v} → {new_v}")
-        
+
         status, cves = fetch_cves_for_package(name, old_v, new_v)
         if status == "ok" and cves:
             print(f"  CVEs fixed: {', '.join(cves)}")
@@ -220,8 +246,9 @@ def display_summary(updated_packages):
         else:  # error
             print("  CVE status: Lookup failed (OSV unreachable)")
         print()
-        
+
     print("=" * 60 + "\n")
+
 
 def update_homebrew():
     print("Updating Homebrew...")
@@ -241,9 +268,10 @@ def update_homebrew():
     run_command("brew cleanup")
 
     print("\nHomebrew update complete!")
-    
+
     # Print summary of updated packages and CVEs
     display_summary(outdated_packages)
+
 
 if __name__ == "__main__":
     update_homebrew()
