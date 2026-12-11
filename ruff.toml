@@ -1,0 +1,15 @@
+# Ruff configuration for hb-updater.
+# Keeps local runs and CI in agreement. See .github/workflows/lint.yml.
+
+target-version = "py38"
+line-length = 88
+
+[lint]
+select = [
+    "E",   # pycodestyle errors
+    "F",   # pyflakes
+    "I",   # import sorting
+    "B",   # flake8-bugbear
+    "UP",  # pyupgrade
+    "PLW", # pylint warnings
+]
